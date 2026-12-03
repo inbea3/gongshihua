@@ -1,0 +1,22 @@
+# LaTeX build artifacts
+build/
+tmp/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.xdv
+texput.log
+missfont.log
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+*.bak
+*.swp
+

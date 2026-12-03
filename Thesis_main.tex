@@ -1,0 +1,73 @@
+% !Mode:: "TeX:UTF-8"
+%!TEX program = xelatex
+
+% Windows 本地编译使用系统中文字体；Overleaf/Linux 保持模板默认 Fandol 字体。
+\IfFileExists{C:/Windows/Fonts/simsun.ttc}{
+  \PassOptionsToPackage{fontset=windows}{ctex}
+}{}
+
+\documentclass{sufethesismas}
+
+% 模板类已经加载 amsmath、amssymb、bm、booktabs、graphicx、float、
+% caption、enumitem、xcolor、hyperref 等宏包；这里只补充正文实际需要的宏包。
+\usepackage{tabularx}
+
+\hypersetup{
+  pdftitle={面向未见物体的机器人触觉少样本适应研究},
+  pdfauthor={Jing Mu}
+}
+\setcounter{tocdepth}{2}
+
+\begin{document}
+
+%==================== 封面信息 ====================
+\classification{}
+\confidential{}
+\UDC{}
+\serialnumber{}
+\title{面向未见物体的机器人触觉少样本适应研究}
+\englishtitle{Few-Shot Robotic Tactile Adaptation to Unseen Objects}
+\author{Jing Mu}
+\advisor{待填写}
+\major{应用统计硕士专业学位论文}
+\completedate{2026年11月}
+\department{统计与管理学院}
+\school{上海财经大学}
+\studentidnumber{待填写}
+
+\maketitle
+
+%==================== 前置部分 ====================
+\frontmatter
+
+\begin{abstractCN}
+\input{chapters/abstract_cn}
+\end{abstractCN}
+\keywordsCN{机器人触觉；少样本学习；元学习；Reptile；未见物体；快速适应}
+
+\begin{abstractEN}
+\input{chapters/abstract_en}
+\end{abstractEN}
+\keywordsEN{robot tactile perception; few-shot learning; meta-learning; Reptile; unseen objects; fast adaptation}
+
+\tableofcontents
+
+%==================== 正文 ====================
+\mainmatter
+
+\input{chapters/chapter1}
+\input{chapters/chapter2}
+\input{chapters/chapter3}
+\input{chapters/chapter4}
+\input{chapters/chapter5}
+\input{chapters/chapter6}
+
+%==================== 参考文献 ====================
+% 当前先保留原稿已经核对过的34条手工文献。后续可再转换为 bib/ref.bib，
+% 并启用模板提供的 gbt7714-numerical.bst。
+\input{backmatter/references}
+
+%==================== 后置部分 ====================
+% 个人信息、致谢及简历请在提交前按学院要求补充。
+
+\end{document}
