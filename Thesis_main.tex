@@ -1,12 +1,12 @@
 % !Mode:: "TeX:UTF-8"
 %!TEX program = xelatex
 
-% Windows 本地编译使用系统中文字体；Overleaf/Linux 显式使用 TeX Live
-% 自带的 Fandol 字体，避免不同 TeX Live 版本自动探测到不一致的字体集。
+% Windows 本地编译使用系统中文字体；Overleaf/Linux 关闭 CTeX 的字体名
+% 自动探测，改由模板按 TeX Live 中的 OTF 文件名加载 Fandol 字体。
 \IfFileExists{C:/Windows/Fonts/simsun.ttc}{
   \PassOptionsToPackage{fontset=windows}{ctex}
 }{
-  \PassOptionsToPackage{fontset=fandol}{ctex}
+  \PassOptionsToPackage{fontset=none}{ctex}
 }
 
 \documentclass{sufethesismas}

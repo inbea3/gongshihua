@@ -45,6 +45,41 @@ breaklinks=true
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \usepackage{ctex} % xeCJK package
 \usepackage{CJKnumb}
+% Overleaf/Linux 的 fontconfig 有时无法按 PostScript 字体名称找到 Fandol，
+% 因此直接通过 TeX Live 中的 OTF 文件名加载；Windows 继续使用 CTeX
+% 的 windows 字体集。该设置必须位于 enumitem 之前，因为 enumitem 在加载
+% 时会调用 \normalsize，进而立即选择中文正文字体。
+\IfFileExists{C:/Windows/Fonts/simsun.ttc}{}{%
+  \setCJKmainfont{FandolSong-Regular.otf}[
+    BoldFont=FandolSong-Bold.otf,
+    ItalicFont=FandolKai-Regular.otf
+  ]
+  \setCJKsansfont{FandolHei-Regular.otf}[
+    BoldFont=FandolHei-Bold.otf
+  ]
+  \setCJKmonofont{FandolFang-Regular.otf}
+  \setCJKfamilyfont{zhsong}{FandolSong-Regular.otf}[
+    BoldFont=FandolSong-Bold.otf,
+    ItalicFont=FandolKai-Regular.otf
+  ]
+  \setCJKfamilyfont{zhhei}{FandolHei-Regular.otf}[
+    BoldFont=FandolHei-Bold.otf
+  ]
+  \setCJKfamilyfont{zhfs}{FandolFang-Regular.otf}
+  \setCJKfamilyfont{zhkai}{FandolKai-Regular.otf}
+  \@ifundefined{songti}
+    {\newcommand{\songti}{\CJKfamily{zhsong}}}
+    {\renewcommand{\songti}{\CJKfamily{zhsong}}}
+  \@ifundefined{heiti}
+    {\newcommand{\heiti}{\CJKfamily{zhhei}}}
+    {\renewcommand{\heiti}{\CJKfamily{zhhei}}}
+  \@ifundefined{fangsong}
+    {\newcommand{\fangsong}{\CJKfamily{zhfs}}}
+    {\renewcommand{\fangsong}{\CJKfamily{zhfs}}}
+  \@ifundefined{kaishu}
+    {\newcommand{\kaishu}{\CJKfamily{zhkai}}}
+    {\renewcommand{\kaishu}{\CJKfamily{zhkai}}}
+}
 
 
 
