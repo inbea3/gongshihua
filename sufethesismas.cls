@@ -15,7 +15,7 @@
 
 \RequirePackage{xcolor}
 \RequirePackage{makeidx} % 索引
-\RequirePackage{amsmath,amsthm,amsfonts,amssymb,bm,mathrsfs}%this package conflicts with xeCJK, place it before xeCJK to avoid the coflict.
+\RequirePackage{amsmath,amsthm,amsfonts,amssymb,bm}
 
 %\RequirePackage[amsmath,thmmarks]{ntheorem}
 \RequirePackage[final]{pdfpages}
@@ -127,7 +127,7 @@ breaklinks=true
 \RequirePackage{array} % 扩展了 array 和 tabular 环境功能
 \RequirePackage{booktabs} % 增加对三线表格的支持 % \toprule，\midrule，\bottomrule
 \usepackage{longtable} % 长表格支持，截断跨页
-\RequirePackage{ctable, threeparttable} % 支持表格注释,复杂表格，一般用不上
+\RequirePackage{threeparttable} % 支持表格注释
 %\RequirePackage{tabularx}
 \captionsetup[table]{position=top}
 %定义双标题命令
@@ -177,11 +177,6 @@ breaklinks=true
 
 %% 程序代码格式
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-\RequirePackage[ruled,vlined,algochapter]{algorithm2e}
-% algorithm2e 中文标题定制
-\renewcommand{\algorithmcfname}{算法}
-\renewcommand\thealgocf{\csname the\algocf@within\endcsname-\@arabic\c@algocf}%
-
 \RequirePackage{listings}
 \definecolor{mygray}{RGB}{245,245,245}
 \lstset{
@@ -421,7 +416,7 @@ breaklinks=true
 			\zihao{4}\SHUFET@value@schoolEng\\
 			\zihao{2}硕~~士~~学~~位~~论~~文\\
 			\zihao{4}\SHUFET@value@degreeEng\\
-			\kaishu\zihao{3}\SHUFET@value@degreeType
+			\mdseries\kaishu\zihao{3}\SHUFET@value@degreeType
 			 \end{center}}
 		\vskip \stretch{1.5}
 		\linespacing{1.2}{

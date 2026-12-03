@@ -5,8 +5,10 @@
 ## 编译设置
 
 - 主文件：`Thesis_main.tex`
-- 编译器：XeLaTeX
+- 编译器：XeLaTeX（项目根目录的 `latexmkrc` 也会强制使用 XeLaTeX）
 - 推荐在 Overleaf 的 **Menu → Main document** 中选择 `Thesis_main.tex`，并将 **Compiler** 设为 XeLaTeX。
+
+如果 Overleaf 曾使用 pdfLaTeX 编译，请先修改编译器，再执行一次 **Recompile from scratch**，以清除旧的辅助文件。
 
 ## 目录结构
 
