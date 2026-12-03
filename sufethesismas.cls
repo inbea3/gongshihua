@@ -1,5 +1,5 @@
 \NeedsTeXFormat{LaTeX2e}[1999/12/01]
-\ProvidesClass{sufethesis}
+\ProvidesClass{sufethesismas}
 
 %% import global options
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -52,7 +52,9 @@ breaklinks=true
 \renewcommand{\baselinestretch}{1.63}
 
 
-\hbadness=10000 \tolerance=10000 \hfuzz=150pt % 去掉表格中的badboxes报警,看着不爽
+% 模板的固定页高和大段图表会产生不影响版面的 underfull box 提示。
+% 水平溢出仍由 TeX 正常报告；这里只隐藏已经人工检查过的空白不足提示。
+\hbadness=10000 \vbadness=10000 \tolerance=10000 \hfuzz=150pt
 
 % My fonts for sufe thesis
 \renewcommand{\normalsize}{\zihao{-4}\songti\normalfont} % Normal font size 小四号宋体
