@@ -1,0 +1,308 @@
+\appendix{附录}
+
+\section{核心实现与复现说明}
+
+本附录给出论文主要实验的核心实现片段，用于说明样本单位、特征构造、少样本任务隔离、Reptile参数更新和物体级统计评价如何落实到程序中。为控制篇幅，代码中省略了导入语句、文件写出、日志记录和结果格式化等辅助内容；变量名称与云端项目中的实际脚本保持一致。完整实验工程位于云端目录\texttt{/root/autodl-tmp/has\_robot\_pilot}，附录所列脚本与正文中的方法和实验结果一一对应。
+
+\subsection{运行环境与脚本对应关系}
+
+实验在Ubuntu 22.04环境下完成，主要软件与硬件配置见表\ref{tab:appendixenv}。数据处理脚本通过项目内的\texttt{deps}目录加载PyArrow等依赖，模型训练使用单张NVIDIA GeForce RTX 3090显卡。
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{核心实验运行环境}
+  \label{tab:appendixenv}
+  \begin{tabular}{ll@{\qquad}ll}
+    \toprule
+    项目 & 版本或配置 & 项目 & 版本或配置\\
+    \midrule
+    Python & 3.12.3 & NumPy & 2.3.2\\
+    PyTorch & 2.8.0+cu128 & CUDA & 12.8\\
+    Pandas & 3.1.1 & Statsmodels & 0.15.0\\
+    PyArrow & 26.0.1 & GPU & NVIDIA RTX 3090（48 GB）\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+主要脚本的功能对应关系如下：\texttt{extract\_force\_features.py}负责恢复完整交互轨迹并构造309维统计表征；\texttt{run\_fewshot\_pilot.py}负责物理物体划分和少样本任务生成；\texttt{run\_pretrained\_reptile.py}负责监督预训练、按支持样本数分别进行的Reptile元训练及元测试；\texttt{analyze\_query\_statistics.py}负责物体等权自助法、物体聚类GEE和逐一删除物体分析。
+
+\subsection{完整轨迹恢复与309维统计表征}
+
+代码\ref{code:feature}以\texttt{episode\_index}为轨迹标识，将分散在Parquet分片中的帧记录重新合并。程序首先验证一条轨迹只对应一个类别和一个官方数据划分，再排除负类轨迹。对于每条有效轨迹，沿时间维计算44个通道的7项统计量，并加入对数轨迹长度，最终形成$44\times7+1=309$维特征。
+
+\begin{lstlisting}[
+  language=Python,
+  caption={完整轨迹恢复与309维统计特征构造},
+  label={code:feature},
+  breaklines=true,
+  basicstyle=\ttfamily\zihao{-5},
+  columns=fullflexible
+]
+records = defaultdict(list)
+metadata = {}
+
+for file in files:
+    split = file.name.split("-", 1)[0]
+    table = pq.read_table(
+        file,
+        columns=["episode_index", "classification_label",
+                 "obs_skin_force_left"],
+    )
+    episodes = table["episode_index"].to_numpy()
+    labels_in_file = table["classification_label"].to_numpy()
+    force = np.asarray(
+        table["obs_skin_force_left"].to_pylist(),
+        dtype=np.float32,
+    )
+    for episode in np.unique(episodes):
+        mask = episodes == episode
+        episode_labels = np.unique(labels_in_file[mask])
+        if len(episode_labels) != 1:
+            raise ValueError("one episode has multiple labels")
+        label = int(episode_labels[0])
+        records[int(episode)].append(force[mask])
+        old = metadata.setdefault(int(episode), (label, split))
+        if old != (label, split):
+            raise ValueError("episode crosses label or split")
+
+for episode in sorted(records):
+    label, split = metadata[episode]
+    if label == labels["negative"]:
+        continue
+    x = np.concatenate(records[episode], axis=0)
+    half = max(1, len(x) // 2)
+    feature = np.concatenate([
+        x.mean(0),
+        x.std(0),
+        x.max(0),
+        np.quantile(x, 0.9, axis=0),
+        (x > 0).mean(0),
+        x[:half].mean(0),
+        x[half:].mean(0),
+        np.asarray([np.log1p(len(x))], dtype=np.float32),
+    ]).astype(np.float32)
+    features.append(feature)
+\end{lstlisting}
+
+\subsection{未见物体少样本任务构造}
+
+代码\ref{code:episode}展示外层物体划分和元测试任务的关键逻辑。33个物理物体在固定随机种子下划分为5个外层折；当前折中的保留物体不会参与监督预训练和元训练。元测试时，从保留物体中抽取5类，以官方训练轨迹构造支持集，以官方测试轨迹构造查询集。每个查询类别固定抽取5条轨迹，支持样本数分别设为1、2和5。
+
+\begin{lstlisting}[
+  language=Python,
+  caption={物理物体隔离与5类少样本任务生成},
+  label={code:episode},
+  breaklines=true,
+  basicstyle=\ttfamily\zihao{-5},
+  columns=fullflexible
+]
+object_names = np.asarray(sorted(set(objects)))
+fold_rng = np.random.default_rng(20261127)
+FOLDS = np.array_split(fold_rng.permutation(object_names), 5)
+
+for fold, held_objects in enumerate(FOLDS):
+    train_objects = np.asarray([
+        name for name in object_names
+        if name not in set(held_objects)
+    ])
+    train_indices = np.flatnonzero(
+        np.isin(objects, train_objects) & (splits == "train")
+    )
+    mean = X[train_indices].mean(0)
+    std = X[train_indices].std(0)
+    std[std < 1e-5] = 1.0
+    standardized = ((X - mean) / std).astype(np.float32)
+
+support_pool = {
+    name: np.flatnonzero((objects == name) & (splits == "train"))
+    for name in held_objects
+}
+query_pool = {
+    name: np.flatnonzero((objects == name) & (splits == "test"))
+    for name in held_objects
+}
+
+for episode_seed in range(100):
+    rng = np.random.default_rng(
+        20261127 + fold * 1000 + episode_seed
+    )
+    classes = rng.choice(held_objects, 5, replace=False)
+    support_indices, query_indices = [], []
+    for name in classes:
+        support_indices.extend(
+            rng.permutation(support_pool[name])[:shot]
+        )
+        query_indices.extend(
+            rng.choice(query_pool[name], 5, replace=False)
+        )
+    support_target = np.arange(5).repeat(shot)
+    query_target = np.arange(5).repeat(5)
+\end{lstlisting}
+
+\subsection{监督预训练基础上的Reptile更新}
+
+代码\ref{code:reptile}给出Reptile元训练的核心步骤。每个元任务从训练物体中无放回抽取5类，并按当前支持样本数构造支持集。快速模型从元模型复制得到，在支持集上执行5步随机梯度下降；随后，元模型沿快速模型参数方向移动。外层步长随元迭代次数线性衰减。每类1条、2条和5条支持轨迹分别训练独立的元初始化，以避免不同支持集规模对应的更新条件相互混合。
+
+\begin{lstlisting}[
+  language=Python,
+  caption={监督初始化后的Reptile元训练核心步骤},
+  label={code:reptile},
+  breaklines=true,
+  basicstyle=\ttfamily\zihao{-5},
+  columns=fullflexible
+]
+def train_reptile(x, train_objects, shot, seed, initial_encoder):
+    rng = np.random.default_rng(seed)
+    pools = {
+        name: np.flatnonzero(
+            (objects == name) & (splits == "train")
+        )
+        for name in train_objects
+    }
+    meta_model = AdaptModel().to(DEVICE)
+    meta_model.encoder.load_state_dict(initial_encoder.state_dict())
+
+    for iteration in range(META_ITERATIONS):
+        classes = rng.choice(train_objects, 5, replace=False)
+        support_indices = []
+        for name in classes:
+            support_indices.extend(
+                rng.choice(pools[name], shot, replace=False)
+            )
+        target = torch.arange(5, device=DEVICE).repeat_interleave(shot)
+
+        fast_model = copy.deepcopy(meta_model)
+        inner_opt = torch.optim.SGD(
+            fast_model.parameters(), lr=INNER_LR
+        )
+        support_x = device_tensor(x[support_indices])
+        for _ in range(INNER_STEPS):
+            inner_opt.zero_grad()
+            loss = nn.functional.cross_entropy(
+                fast_model(support_x), target
+            )
+            loss.backward()
+            inner_opt.step()
+
+        epsilon = META_STEP_SIZE * (
+            1.0 - iteration / META_ITERATIONS
+        )
+        with torch.no_grad():
+            for meta_p, fast_p in zip(
+                meta_model.parameters(), fast_model.parameters()
+            ):
+                meta_p.add_(epsilon * (fast_p - meta_p))
+    return meta_model.cpu()
+\end{lstlisting}
+
+元测试阶段不直接在查询集上更新参数，而是复制当前元初始化，仅使用本次任务的支持集执行5步更新，再在独立查询集上计算准确率。每个少样本任务的适应过程相互独立，更新后的参数不会传递到下一个任务。
+
+\begin{lstlisting}[
+  language=Python,
+  caption={元测试阶段的任务内独立适应},
+  label={code:adaptation},
+  breaklines=true,
+  basicstyle=\ttfamily\zihao{-5},
+  columns=fullflexible
+]
+def accuracy_after_adaptation(
+    base_model, x, support_indices, support_target,
+    query_indices, query_target
+):
+    model = copy.deepcopy(base_model).to(DEVICE)
+    optimizer = torch.optim.SGD(model.parameters(), lr=INNER_LR)
+    support_x = device_tensor(x[support_indices])
+    support_y = torch.as_tensor(support_target, device=DEVICE)
+
+    for _ in range(INNER_STEPS):
+        optimizer.zero_grad()
+        loss = nn.functional.cross_entropy(
+            model(support_x), support_y
+        )
+        loss.backward()
+        optimizer.step()
+
+    with torch.no_grad():
+        prediction = model(
+            device_tensor(x[query_indices])
+        ).argmax(1).cpu().numpy()
+    return float(np.mean(prediction == query_target))
+\end{lstlisting}
+
+\subsection{物体级区间估计与敏感性分析}
+
+代码\ref{code:statistics}展示物体级配对差、自助法区间和逐一删除分析的实现。程序先在物理物体内部汇总两种方法的查询预测正确率，再计算Pretrain-Reptile与等更新量监督微调的配对差。自助法以物理物体为整群进行20,000次有放回重采样，避免把同一物体派生出的查询记录视为相互独立的研究对象。
+
+\begin{lstlisting}[
+  language=Python,
+  caption={物体等权配对自助法与逐一删除分析},
+  label={code:statistics},
+  breaklines=true,
+  basicstyle=\ttfamily\zihao{-5},
+  columns=fullflexible
+]
+object_summary = (
+    frame.groupby(["object", "fold", "shot", "method"],
+                  as_index=False)
+    .agg(accuracy=("correct", "mean"))
+)
+wide = object_summary.pivot(
+    index=["object", "fold", "shot"],
+    columns="method",
+    values="accuracy",
+).reset_index()
+wide["reptile_minus_control"] = (
+    wide[METHOD_REPTILE] - wide[METHOD_CONTROL]
+)
+
+def paired_bootstrap(values, rng, replicates=20000):
+    values = np.asarray(values, dtype=float)
+    indices = rng.integers(
+        0, len(values), size=(replicates, len(values))
+    )
+    draws = values[indices].mean(axis=1)
+    return {
+        "estimate": float(values.mean()),
+        "ci95": np.quantile(draws, [0.025, 0.975]).tolist(),
+        "positive_units": int((values > 0).sum()),
+    }
+
+leave_one_out = []
+for shot in SHOTS:
+    selected = wide[wide["shot"] == shot].set_index("object")
+    for omitted in selected.index:
+        estimate = selected.drop(index=omitted)[
+            "reptile_minus_control"
+        ].mean()
+        leave_one_out.append({
+            "shot": shot,
+            "omitted_object": omitted,
+            "estimate": estimate,
+        })
+\end{lstlisting}
+
+查询样本层面的边际模型采用二项分布和logit连接函数，并将物理物体作为聚类单位计算稳健协方差。训练重复数量仅为3，因此以固定区组变量进入设计矩阵。核心模型调用如下：
+
+\begin{lstlisting}[
+  language=Python,
+  caption={以物理物体聚类的二项GEE},
+  label={code:gee},
+  breaklines=true,
+  basicstyle=\ttfamily\zihao{-5},
+  columns=fullflexible
+]
+model_frame = add_model_columns(frame)
+exog = fixed_design(model_frame)
+groups = pd.Categorical(model_frame["object"]).codes
+model = sm.GEE(
+    model_frame["correct"].to_numpy(),
+    exog,
+    groups=groups,
+    family=sm.families.Binomial(),
+    cov_struct=sm.cov_struct.Independence(),
+)
+fit = model.fit(maxiter=100, cov_type="robust")
+\end{lstlisting}
+
+上述附录代码用于说明论文主要结果的计算路径。完整输出还包括外层折、训练重复、少样本任务编号、查询轨迹编号和物理物体标识，以便进行配对核验和改变统计汇总单位。由于附录仅保留方法成立所需的核心语句，最终复现仍应以完整脚本、固定随机种子和机器可读结果文件为准。
